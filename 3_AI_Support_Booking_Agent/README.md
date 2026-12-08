@@ -49,7 +49,7 @@ Business hours are 9:00 to 17:00, Monday to Saturday, Asia/Manila. Appointments 
 
 ### Requirements
 
-A running n8n container named `n8n` on the Docker network `n8n_net` (this repo uses the stack in [`project-1-lead-qualification/`](../project-1-lead-qualification/README.md), with ngrok for the public address), plus accounts for Google AI Studio, Google Cloud, Airtable and Slack.
+A running n8n container named `n8n` on the Docker network `n8n_net` (this repo uses the stack in [`1_AI_Lead_Qualification/`](../1_AI_Lead_Qualification/README.md), with ngrok for the public address), plus accounts for Google AI Studio, Google Cloud, Airtable and Slack.
 
 This project's compose file starts **only Qdrant**. It does not define n8n or a database for n8n.
 
@@ -78,7 +78,7 @@ docker compose up -d
 
 ### 4. Import the workflows
 
-1. Import the error handler from [`project-2-invoice-ingestion/workflows/error-handler.json`](../project-2-invoice-ingestion/workflows/error-handler.json) if you do not have it, and **publish** it. n8n skips an unpublished error workflow.
+1. Import the error handler from [`2_Invoice_Processing_Pipeline/workflows/error-handler.json`](../2_Invoice_Processing_Pipeline/workflows/error-handler.json) if you do not have it, and **publish** it. n8n skips an unpublished error workflow.
 2. Import the three tool workflows, then `kb-ingestion.json`, then `support-agent-main.json`.
 3. Select the credentials and replace the placeholders:
 

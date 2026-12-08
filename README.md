@@ -6,9 +6,9 @@ Three automation projects built with self-hosted n8n: lead qualification, invoic
 
 | # | Project | What it does | Flow | Built with |
 |---|---|---|---|---|
-| 1 | [AI lead qualification](project-1-lead-qualification/README.md) | Scores an inbound lead, drafts a follow-up email and sends it only after a person approves it | Webhook → AI score → CRM → Slack approval → Email | Gemini, Airtable, Slack, Gmail |
-| 2 | [Invoice ingestion](project-2-invoice-ingestion/README.md) | Reads invoices from PDFs and images, checks the arithmetic in code and flags bad ones | Gmail or Drive → AI extraction → Validation → Database or exception alert | Gemini, Postgres, Google Drive, Gmail, Slack |
-| 3 | [Support and booking agent](project-3-support-agent/README.md) | Answers questions from a knowledge base, books appointments and raises support tickets for a fictional dental clinic | Chat → AI agent → Knowledge search, booking or ticket | Gemini, Qdrant, Google Calendar, Airtable, Slack |
+| 1 | [AI lead qualification](1_AI_Lead_Qualification/README.md) | Scores an inbound lead, drafts a follow-up email and sends it only after a person approves it | Webhook → AI score → CRM → Slack approval → Email | Gemini, Airtable, Slack, Gmail |
+| 2 | [Invoice ingestion](2_Invoice_Processing_Pipeline/README.md) | Reads invoices from PDFs and images, checks the arithmetic in code and flags bad ones | Gmail or Drive → AI extraction → Validation → Database or exception alert | Gemini, Postgres, Google Drive, Gmail, Slack |
+| 3 | [Support and booking agent](3_AI_Support_Booking_Agent/README.md) | Answers questions from a knowledge base, books appointments and raises support tickets for a fictional dental clinic | Chat → AI agent → Knowledge search, booking or ticket | Gemini, Qdrant, Google Calendar, Airtable, Slack |
 
 ## What they show
 
@@ -35,6 +35,6 @@ node --test tests/*.test.js
 
 ## How they run
 
-All three run in one n8n instance in Docker, defined in [project 1's Compose file](project-1-lead-qualification/docker-compose.yml), with an optional ngrok tunnel for a public address. Projects 2 and 3 add only their own database containers (Postgres and Qdrant) on the same network.
+All three run in one n8n instance in Docker, defined in [project 1's Compose file](1_AI_Lead_Qualification/docker-compose.yml), with an optional ngrok tunnel for a public address. Projects 2 and 3 add only their own database containers (Postgres and Qdrant) on the same network.
 
 No credentials are stored in this repository. Add your own in n8n and copy each `.env.example` to `.env`.

@@ -2,7 +2,7 @@ go# Multi-Format Invoice Ingestion Pipeline
 
 An n8n workflow that takes invoices from Gmail or Google Drive, extracts them with Google Gemini, checks the arithmetic in code, stores good invoices in Postgres and sends bad ones to an exceptions table with a Slack alert.
 
-The earlier lead qualification project is in [`project-1-lead-qualification/`](../project-1-lead-qualification/README.md).
+The earlier lead qualification project is in [`1_AI_Lead_Qualification/`](../1_AI_Lead_Qualification/README.md).
 
 ## Architecture
 
