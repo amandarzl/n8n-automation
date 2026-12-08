@@ -1,0 +1,9 @@
+# Secrets: never upload these
+.mcp.json
+.env
+**/.env
+
+node_modules/
+
+# Captured webhook payloads (contain private links)
+**/tally-sample.json

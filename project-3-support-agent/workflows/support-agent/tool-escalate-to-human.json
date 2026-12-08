@@ -1,0 +1,609 @@
+{
+  "name": "BrightSmile Tool - Escalate to Human",
+  "nodes": [
+    {
+      "id": "b3000000-0000-4000-8000-000000003001",
+      "name": "Note - Header",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -400
+      ],
+      "parameters": {
+        "content": "## BrightSmile tool: escalate_to_human\nInputs: `summary`, `customer_contact`, `urgency` (low, medium, high, emergency), `category` (billing, staff, appointment, other), `customer_message`. Except in an emergency, the customer must first answer how to be contacted. Creates an Airtable ticket, or adds to the open one with the same contact and category, alerts #support-alerts and returns the ticket ID.",
+        "width": 2000,
+        "height": 160,
+        "color": 7
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000003002",
+      "name": "Note - Intake",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -220
+      ],
+      "parameters": {
+        "content": "## 1. Intake\nNormalise the request, check the contact answer and create the ticket ID.",
+        "width": 660,
+        "height": 540,
+        "color": 4
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000003003",
+      "name": "Note - Tools",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        600,
+        -220
+      ],
+      "parameters": {
+        "content": "## 3. Tools & Actions\nSet `{{AIRTABLE_BASE_ID}}` and `{{AIRTABLE_TICKETS_TABLE}}`. Credentials: Airtable token, Slack bot token. Invite the bot to #support-alerts. The table needs a `Category` column.",
+        "width": 1320,
+        "height": 540,
+        "color": 5
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000003004",
+      "name": "When Called by Agent",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "summary",
+              "type": "string"
+            },
+            {
+              "name": "customer_contact",
+              "type": "string"
+            },
+            {
+              "name": "urgency",
+              "type": "string"
+            },
+            {
+              "name": "category",
+              "type": "string"
+            },
+            {
+              "name": "customer_message",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000003005",
+      "name": "Prepare Ticket",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Why Code: ticket ID generation, urgency fallback and Slack escaping in one step.\n// Missing details are recorded as such rather than rejected.\nconst input = $input.first().json;\nconst clean = (v, max) => String(v ?? '').trim().slice(0, max);\nconst summary = clean(input.summary, 1000) || 'No summary provided';\nconst contact = clean(input.customer_contact, 200) || 'not provided';\nconst asked = clean(input.urgency, 20).toLowerCase();\nconst urgency = ['low', 'medium', 'high', 'emergency'].includes(asked) ? asked : 'medium';\n// customer_message is the real latest chat message, wired from the Chat Trigger. Except in an emergency,\n// a ticket needs that message to give contact details, answer the contact question, or decline.\nconst said = clean(input.customer_message, 500);\nconst hasEmail = /[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}/.test(said);\nconst hasPhone = (said.replace(/\\d{4}-\\d{2}-\\d{2}/g, '').match(/\\+?\\d[\\d\\s().-]*\\d/g) ?? []).some((n) => n.replace(/\\D/g, '').length >= 7);\nconst answers = /^(?:(?:yes|yep|yeah|yup|sure|ok(?:ay)?|correct|confirm(?:ed)?|go ahead|proceed|please|oo|opo|sige|thanks|thank you|use|those|them|that(?: one)?|(?:are|is) (?:fine|good|ok(?:ay)?)|works|(?:the |my )?(?:e-?mail|phone number|phone|number|both))(?:[\\s,.!]+|$))+$/i.test(said);\nconst declines = /prefer not|(?:don't|do not|dont) want to (?:give|share)|no contact details|anonymous/i.test(said);\nif (urgency !== 'emergency' && !(hasEmail || hasPhone || answers || declines)) {\n  return [{ json: { ready: false, ok: false, error: 'contact_confirmation_required', message: 'No ticket was created. Ask how staff should reply: if the chat already has a phone number or email, show it and ask whether to use it; otherwise ask for one. Call this tool again after the customer answers.' } }];\n}\n\nconst askedCategory = clean(input.category, 20).toLowerCase();\nconst category = ['billing', 'staff', 'appointment'].includes(askedCategory) ? askedCategory : 'other';\n// Emergencies, \"other\" and tickets without an email or phone are never merged.\nconst canMatch = urgency !== 'emergency' && category !== 'other' && (contact.includes('@') || contact.replace(/\\D/g, '').length >= 7);\n// Only the whitelisted category goes into the formula, never customer text.\nconst searchFormula = canMatch ? `AND({Status}='Open', {Category}='${category}')` : 'FALSE()';\n\nconst createdAt = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 19) + '+08:00';\nconst random = Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, 'X');\nconst ticketId = `BS-${createdAt.slice(0, 10).replace(/-/g, '')}-${random}`;\n\nreturn [{ json: {\n  ready: true,\n  ticket_id: ticketId,\n  summary,\n  customer_contact: contact,\n  urgency,\n  category,\n  created_at: createdAt,\n  search_formula: searchFormula,\n} }];"
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000003006",
+      "name": "Ready to Escalate?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-1",
+              "leftValue": "={{ $json.ready }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000003007",
+      "name": "Return Contact Question",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        660,
+        220
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000003008",
+      "name": "Find Open Tickets",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "{{AIRTABLE_BASE_ID}}"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "{{AIRTABLE_TICKETS_TABLE}}"
+        },
+        "filterByFormula": "={{ $json.search_formula }}",
+        "returnAll": true,
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000003009",
+      "name": "Match Ticket",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Why Code: Airtable formula considered - contacts need normalising, and customer text must stay out of the formula.\nconst ticket = $('Prepare Ticket').first().json;\nconst key = (value) => {\n  const email = String(value ?? '').toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]{2,}/);\n  if (email) return email[0];\n  const digits = String(value ?? '').replace(/[^0-9]/g, '');\n  return digits.length >= 7 ? digits.slice(-10) : '';\n};\nconst wanted = key(ticket.customer_contact);\n// A failed search gives an error item, so nothing matches and a new ticket is created.\nconst found = wanted && ticket.search_formula !== 'FALSE()'\n  ? $input.all().map((i) => ({ id: i.json.id, ...(i.json.fields ?? i.json) })).find((r) => r.id && key(r['Customer Contact']) === wanted)\n  : undefined;\n\nconst RANK = ['low', 'medium', 'high', 'emergency'];\nconst urgency = found && RANK.indexOf(found.Urgency) > RANK.indexOf(ticket.urgency) ? found.Urgency : ticket.urgency;\n// Escape so customer text cannot ping @channel or forge links in Slack.\nconst slack = (v) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n\nreturn [{ json: {\n  ...ticket,\n  existing: Boolean(found),\n  record_id: found?.id ?? '',\n  ticket_id: found?.['Ticket ID'] || ticket.ticket_id,\n  urgency,\n  ticket_summary: found ? (String(found.Summary ?? '') + ' | Follow-up ' + ticket.created_at.slice(0, 16) + ': ' + ticket.summary).slice(-5000) : ticket.summary,\n  slack_title: found ? 'follow-up on ticket' : 'support ticket',\n  slack_summary: slack(ticket.summary),\n  slack_contact: slack(ticket.customer_contact),\n} }];"
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000003010",
+      "name": "Existing Ticket?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-1",
+              "leftValue": "={{ $json.existing }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000003011",
+      "name": "Add to Ticket",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        1320,
+        -80
+      ],
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "{{AIRTABLE_BASE_ID}}"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "{{AIRTABLE_TICKETS_TABLE}}"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $json.record_id }}",
+            "Summary": "={{ $json.ticket_summary }}",
+            "Urgency": "={{ $json.urgency }}"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Summary",
+              "displayName": "Summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Urgency",
+              "displayName": "Urgency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000003012",
+      "name": "Create Ticket",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        1320,
+        100
+      ],
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "{{AIRTABLE_BASE_ID}}"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "{{AIRTABLE_TICKETS_TABLE}}"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Ticket ID": "={{ $json.ticket_id }}",
+            "Summary": "={{ $json.ticket_summary }}",
+            "Category": "={{ $json.category }}",
+            "Customer Contact": "={{ $json.customer_contact }}",
+            "Urgency": "={{ $json.urgency }}",
+            "Status": "Open",
+            "Created At": "={{ $json.created_at }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Ticket ID",
+              "displayName": "Ticket ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Summary",
+              "displayName": "Summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Category",
+              "displayName": "Category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Customer Contact",
+              "displayName": "Customer Contact",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Urgency",
+              "displayName": "Urgency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Created At",
+              "displayName": "Created At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000003013",
+      "name": "Alert Support Team",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "authentication": "accessToken",
+        "resource": "message",
+        "operation": "post",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#support-alerts"
+        },
+        "text": "=:sos: *{{ $('Match Ticket').first().json.urgency.toUpperCase() }} {{ $('Match Ticket').first().json.slack_title }} {{ $('Match Ticket').first().json.ticket_id }}*\n*Summary:* {{ $('Match Ticket').first().json.slack_summary }}\n*Contact:* {{ $('Match Ticket').first().json.slack_contact }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000003014",
+      "name": "Return Ticket",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "t0",
+              "name": "ok",
+              "value": "={{ true }}",
+              "type": "boolean"
+            },
+            {
+              "id": "t1",
+              "name": "status",
+              "value": "={{ $('Match Ticket').first().json.existing ? 'added_to_existing' : 'created' }}",
+              "type": "string"
+            },
+            {
+              "id": "t2",
+              "name": "tell_customer",
+              "value": "={{ $('Match Ticket').first().json.existing ? 'Your details were added to your existing open ticket ' + $('Match Ticket').first().json.ticket_id + '. No new ticket was opened.' : 'A new ticket was opened: ' + $('Match Ticket').first().json.ticket_id + '.' }}",
+              "type": "string"
+            },
+            {
+              "id": "t3",
+              "name": "ticket_id",
+              "value": "={{ $('Match Ticket').first().json.ticket_id }}",
+              "type": "string"
+            },
+            {
+              "id": "t4",
+              "name": "urgency",
+              "value": "={{ $('Match Ticket').first().json.urgency }}",
+              "type": "string"
+            },
+            {
+              "id": "t5",
+              "name": "alert_sent",
+              "value": "={{ !$json.error }}",
+              "type": "boolean"
+            },
+            {
+              "id": "t6",
+              "name": "contact_passed_on",
+              "value": "={{ $('Match Ticket').first().json.customer_contact }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "When Called by Agent": {
+      "main": [
+        [
+          {
+            "node": "Prepare Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Ticket": {
+      "main": [
+        [
+          {
+            "node": "Ready to Escalate?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ready to Escalate?": {
+      "main": [
+        [
+          {
+            "node": "Find Open Tickets",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Contact Question",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Open Tickets": {
+      "main": [
+        [
+          {
+            "node": "Match Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Match Ticket": {
+      "main": [
+        [
+          {
+            "node": "Existing Ticket?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Existing Ticket?": {
+      "main": [
+        [
+          {
+            "node": "Add to Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add to Ticket": {
+      "main": [
+        [
+          {
+            "node": "Alert Support Team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Ticket": {
+      "main": [
+        [
+          {
+            "node": "Alert Support Team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Support Team": {
+      "main": [
+        [
+          {
+            "node": "Return Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila",
+    "errorWorkflow": "{{ERROR_HANDLER_WORKFLOW_ID}}"
+  }
+}

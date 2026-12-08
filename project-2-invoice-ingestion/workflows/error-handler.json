@@ -1,0 +1,267 @@
+{
+  "name": "Error Handler - Backoff Retry & Slack Alert",
+  "nodes": [
+    {
+      "id": "c2000000-0000-4000-8000-000000000101",
+      "name": "Note - Error Handling",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -240
+      ],
+      "parameters": {
+        "content": "## Error handling\nFailed Invoice executions are retried from the failed node after 1, 2, 4 and 8 minutes. After that, or for other failures, Slack is alerted.\nCredentials: Header Auth with header `X-N8N-API-KEY`, Slack bot token. Activate this workflow.",
+        "width": 1340,
+        "height": 640,
+        "color": 2
+      }
+    },
+    {
+      "id": "c2000000-0000-4000-8000-000000000102",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "c2000000-0000-4000-8000-000000000103",
+      "name": "Plan Retry",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Why Code: needs state across runs (workflow static data) to count retry attempts.\nconst MAX_RETRIES = 4;\nconst BASE_DELAY_SECONDS = 60;\nconst RETRY_WORKFLOW_PREFIX = 'Invoice';\n\nconst data = $input.first().json;\nconst execution = data.execution ?? {};\nconst workflowName = data.workflow?.name ?? 'unknown';\nconst store = $getWorkflowStaticData('global');\nstore.attempts ??= {};\n\nconst retryable = Boolean(execution.id) && workflowName.startsWith(RETRY_WORKFLOW_PREFIX);\nlet attempt = 1;\nlet historyKnown = true;\nif (execution.retryOf) {\n  const previous = store.attempts[execution.retryOf];\n  // Unknown history means stop, so lost state can never cause an endless retry loop.\n  historyKnown = previous !== undefined;\n  attempt = historyKnown ? previous + 1 : MAX_RETRIES + 1;\n  delete store.attempts[execution.retryOf];\n}\nconst shouldRetry = retryable && attempt <= MAX_RETRIES;\nif (shouldRetry) store.attempts[execution.id] = attempt;\nconst keys = Object.keys(store.attempts);\nkeys.slice(0, Math.max(0, keys.length - 200)).forEach((k) => delete store.attempts[k]);\n\nreturn [{\n  json: {\n    workflow_name: workflowName,\n    execution_id: execution.id ?? null,\n    execution_url: execution.url ?? 'not saved',\n    failed_node: execution.lastNodeExecuted ?? 'trigger',\n    error_message: execution.error?.message ?? data.trigger?.error?.message ?? 'no message',\n    should_retry: shouldRetry,\n    attempt,\n    max_retries: MAX_RETRIES,\n    retries_used: !retryable ? 0 : historyKnown ? Math.min(attempt - 1, MAX_RETRIES) : 'unknown',\n    delay_seconds: shouldRetry ? BASE_DELAY_SECONDS * 2 ** (attempt - 1) : 0,\n  },\n  pairedItem: { item: 0 },\n}];"
+      },
+      "notes": "Why Code: attempt counter kept in workflow static data."
+    },
+    {
+      "id": "c2000000-0000-4000-8000-000000000104",
+      "name": "Retry?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c-retry",
+              "leftValue": "={{ $json.should_retry }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c2000000-0000-4000-8000-000000000105",
+      "name": "Wait with Backoff",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        -80
+      ],
+      "parameters": {
+        "amount": "={{ $json.delay_seconds }}",
+        "unit": "seconds"
+      },
+      "webhookId": "c2000000-0000-4000-8000-0000000000a2"
+    },
+    {
+      "id": "c2000000-0000-4000-8000-000000000106",
+      "name": "Retry Failed Execution",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        -80
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://localhost:5678/api/v1/executions/{{ $('Plan Retry').first().json.execution_id }}/retry",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ loadWorkflow: false }) }}",
+        "options": {
+          "timeout": 8000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
+      "notes": "Why HTTP: the n8n node has no retry-execution operation."
+    },
+    {
+      "id": "c2000000-0000-4000-8000-000000000107",
+      "name": "Post Failure Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        960,
+        180
+      ],
+      "parameters": {
+        "authentication": "accessToken",
+        "resource": "message",
+        "operation": "post",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#invoice-alerts"
+        },
+        "text": "=:rotating_light: *Workflow failed:* {{ $('Plan Retry').first().json.workflow_name }}\n*Node:* {{ $('Plan Retry').first().json.failed_node }}\n*Error:* {{ $('Plan Retry').first().json.error_message }}\n*Automatic retries used:* {{ $('Plan Retry').first().json.retries_used }}{{ $json.error ? '\\n*The retry request itself also failed.*' : '' }}\n*Execution:* {{ $('Plan Retry').first().json.execution_url }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "webhookId": "c2000000-0000-4000-8000-0000000000a3"
+    },
+    {
+      "id": "c2000000-0000-4000-8000-000000000108",
+      "name": "Retry Request Timed Out?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1180,
+        60
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c-timeout",
+              "leftValue": "={{ /ECONNABORTED|timeout of \\d+ms/i.test(JSON.stringify($json.error ?? '')) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "notes": "A timeout here is expected: the retried run keeps going inside n8n. Any other error alerts Slack."
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Plan Retry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan Retry": {
+      "main": [
+        [
+          {
+            "node": "Retry?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retry?": {
+      "main": [
+        [
+          {
+            "node": "Wait with Backoff",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Post Failure Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait with Backoff": {
+      "main": [
+        [
+          {
+            "node": "Retry Failed Execution",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retry Failed Execution": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Retry Request Timed Out?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retry Request Timed Out?": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Post Failure Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila"
+  }
+}

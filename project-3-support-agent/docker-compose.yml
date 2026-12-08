@@ -1,0 +1,24 @@
+# Qdrant for the BrightSmile support agent (Project 3).
+# n8n is NOT defined here: this joins the existing n8n_net network used by the n8n
+# container from project-1-lead-qualification. n8n reaches Qdrant at http://qdrant:6333.
+# Nothing is published to your computer's ports.
+name: support-agent
+
+services:
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: qdrant
+    restart: unless-stopped
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?Set QDRANT_API_KEY in .env}
+    volumes:
+      - qdrant_data:/qdrant/storage
+    networks:
+      - n8n_net
+
+volumes:
+  qdrant_data:
+
+networks:
+  n8n_net:
+    external: true

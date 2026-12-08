@@ -1,0 +1,283 @@
+{
+  "name": "BrightSmile KB Ingestion",
+  "nodes": [
+    {
+      "id": "b3000000-0000-4000-8000-000000004001",
+      "name": "Note - Header",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -400
+      ],
+      "parameters": {
+        "content": "## BrightSmile knowledge base ingestion\nRun manually after changing files in `kb/`. Copy them into the n8n container first (see README). Each run rebuilds the `brightsmile_kb` collection, so there are no duplicates.",
+        "width": 1320,
+        "height": 160,
+        "color": 7
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000004002",
+      "name": "Note - Intake",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -220
+      ],
+      "parameters": {
+        "content": "## 1. Intake\nRead the markdown files. The old collection is deleted only if files were found.",
+        "width": 780,
+        "height": 700,
+        "color": 4
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000004003",
+      "name": "Note - Knowledge",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        720,
+        -220
+      ],
+      "parameters": {
+        "content": "## 2. AI Agent & Knowledge\nSplit, embed with Gemini and insert into Qdrant. Credentials: Google Gemini(PaLM) API, Qdrant.",
+        "width": 520,
+        "height": 700,
+        "color": 6
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000004004",
+      "name": "Run Ingestion",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000004005",
+      "name": "Read KB Files",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        200,
+        0
+      ],
+      "parameters": {
+        "fileSelector": "/home/node/.n8n-files/kb/*.md",
+        "options": {}
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000004006",
+      "name": "Reset Collection",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        380,
+        160
+      ],
+      "parameters": {
+        "method": "DELETE",
+        "url": "http://qdrant:6333/collections/brightsmile_kb",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "qdrantApi",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "executeOnce": true,
+      "notes": "Why HTTP: the Qdrant node cannot delete a collection."
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000004007",
+      "name": "Continue With Files",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        580,
+        0
+      ],
+      "parameters": {
+        "mode": "chooseBranch",
+        "useDataOfInput": 1
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000004008",
+      "name": "Insert Into Qdrant",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
+      "typeVersion": 1.3,
+      "position": [
+        820,
+        0
+      ],
+      "parameters": {
+        "mode": "insert",
+        "qdrantCollection": {
+          "__rl": true,
+          "mode": "id",
+          "value": "brightsmile_kb"
+        },
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000004009",
+      "name": "Gemini Embeddings",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        760,
+        220
+      ],
+      "parameters": {
+        "modelName": "models/gemini-embedding-001"
+      },
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000004010",
+      "name": "Load Markdown",
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1.1,
+      "position": [
+        980,
+        220
+      ],
+      "parameters": {
+        "dataType": "binary",
+        "loader": "textLoader",
+        "textSplittingMode": "custom",
+        "options": {
+          "metadata": {
+            "metadataValues": [
+              {
+                "name": "source",
+                "value": "={{ $binary.data.fileName }}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000004011",
+      "name": "Split by Heading",
+      "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
+      "typeVersion": 1,
+      "position": [
+        1060,
+        380
+      ],
+      "parameters": {
+        "chunkSize": 800,
+        "chunkOverlap": 100,
+        "options": {
+          "splitCode": "markdown"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Run Ingestion": {
+      "main": [
+        [
+          {
+            "node": "Read KB Files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read KB Files": {
+      "main": [
+        [
+          {
+            "node": "Continue With Files",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Reset Collection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reset Collection": {
+      "main": [
+        [
+          {
+            "node": "Continue With Files",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Continue With Files": {
+      "main": [
+        [
+          {
+            "node": "Insert Into Qdrant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Embeddings": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Insert Into Qdrant",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Markdown": {
+      "ai_document": [
+        [
+          {
+            "node": "Insert Into Qdrant",
+            "type": "ai_document",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split by Heading": {
+      "ai_textSplitter": [
+        [
+          {
+            "node": "Load Markdown",
+            "type": "ai_textSplitter",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila",
+    "errorWorkflow": "{{ERROR_HANDLER_WORKFLOW_ID}}"
+  }
+}

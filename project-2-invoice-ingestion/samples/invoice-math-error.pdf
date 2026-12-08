@@ -1,0 +1,50 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>
+endobj
+5 0 obj
+<< /Length 1358 >>
+stream
+BT /F1 18 Tf 50 753 Td (Contoso Logistics \(Sample\)) Tj ET
+BT /F1 9 Tf 50 735 Td (SAMPLE INVOICE - fictitious data for testing) Tj ET
+BT /F1 11 Tf 50 715 Td () Tj ET
+BT /F1 16 Tf 50 690 Td (INVOICE) Tj ET
+BT /F1 11 Tf 50 670 Td (Invoice Number: CL-88213) Tj ET
+BT /F1 11 Tf 50 650 Td (Invoice Date:   2026-11-25) Tj ET
+BT /F1 11 Tf 50 630 Td (Due Date:       2026-12-25) Tj ET
+BT /F1 11 Tf 50 610 Td (Currency:       USD) Tj ET
+BT /F1 11 Tf 50 590 Td (Bill To:        Example Customer Co. \(sample\)) Tj ET
+BT /F1 11 Tf 50 570 Td () Tj ET
+BT /F1 11 Tf 50 550 Td (Description                     Qty  Unit Price      Amount) Tj ET
+BT /F1 11 Tf 50 530 Td (-----------------------------------------------------------) Tj ET
+BT /F1 11 Tf 50 510 Td (Freight, Manila to Cebu           2      350.00      700.00) Tj ET
+BT /F1 11 Tf 50 490 Td (Pallet handling                   4       45.00      210.00) Tj ET
+BT /F1 11 Tf 50 470 Td (Insurance                         1       80.00       80.00) Tj ET
+BT /F1 11 Tf 50 450 Td (-----------------------------------------------------------) Tj ET
+BT /F1 11 Tf 50 430 Td (                                       Subtotal      990.00) Tj ET
+BT /F1 11 Tf 50 410 Td (                                            Tax      118.80) Tj ET
+BT /F1 11 Tf 50 390 Td (                                          TOTAL     1180.80) Tj ET
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000241 00000 n 
+0000000309 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1719
+%%EOF

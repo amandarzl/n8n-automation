@@ -1,0 +1,233 @@
+{
+  "name": "BrightSmile Tool - Check Availability",
+  "nodes": [
+    {
+      "id": "b3000000-0000-4000-8000-000000001001",
+      "name": "Note - Header",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -400
+      ],
+      "parameters": {
+        "content": "## BrightSmile tool: check_availability\nCalled by the support agent. Inputs: `date` (YYYY-MM-DD), `duration_minutes`. Returns free slots within 9:00-17:00, Monday to Saturday, Asia/Manila.",
+        "width": 1180,
+        "height": 160,
+        "color": 7
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000001002",
+      "name": "Note - Intake",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -220
+      ],
+      "parameters": {
+        "content": "## 1. Intake\nTyped inputs and validation. Bad requests get `{ ok: false, error, message }`.",
+        "width": 640,
+        "height": 620,
+        "color": 4
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000001003",
+      "name": "Note - Tools",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        580,
+        -220
+      ],
+      "parameters": {
+        "content": "## 3. Tools & Actions\nGoogle Calendar read, then free-slot calculation. Set `{{GOOGLE_CALENDAR_ID}}` and the Calendar credential.",
+        "width": 520,
+        "height": 620,
+        "color": 5
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000001004",
+      "name": "When Called by Agent",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "date",
+              "type": "string"
+            },
+            {
+              "name": "duration_minutes",
+              "type": "number"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000001005",
+      "name": "Validate Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Why Code: IF considered - real-date, past-date and closed-day checks with one structured error each.\nconst OFFSET = '+08:00'; // Asia/Manila, no daylight saving\nconst input = $input.first().json;\nconst date = String(input.date ?? '').trim();\nconst duration = Number(input.duration_minutes) || 30;\nconst fail = (error, message) => [{ json: { valid: false, ok: false, error, message } }];\n\nif (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) return fail('invalid_date', 'Date must be in YYYY-MM-DD format.');\nconst day = new Date(date + 'T00:00:00Z');\nif (Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== date) return fail('invalid_date', 'That date does not exist.');\nconst today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);\nif (date < today) return fail('date_in_past', 'That date is in the past.');\nif (day.getUTCDay() === 0) return fail('closed', 'The clinic is closed on Sundays.');\nif (!Number.isInteger(duration) || duration < 15 || duration > 240) return fail('invalid_duration', 'Duration must be 15 to 240 minutes.');\n\nreturn [{ json: {\n  valid: true,\n  date,\n  duration_minutes: duration,\n  time_min: date + 'T00:00:00' + OFFSET,\n  time_max: date + 'T23:59:59' + OFFSET,\n} }];"
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000001006",
+      "name": "Request Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-1",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000001007",
+      "name": "Get Day Events",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        680,
+        -80
+      ],
+      "parameters": {
+        "resource": "event",
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "{{GOOGLE_CALENDAR_ID}}"
+        },
+        "returnAll": true,
+        "timeMin": "={{ $json.time_min }}",
+        "timeMax": "={{ $json.time_max }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000001008",
+      "name": "Compute Free Slots",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        -80
+      ],
+      "parameters": {
+        "jsCode": "// Why Code: no native node computes the gaps between calendar events.\nconst OFFSET = '+08:00';\nconst OPEN = 9 * 60, CLOSE = 17 * 60, STEP = 30;\nconst { date, duration_minutes: duration } = $('Validate Request').first().json;\nconst at = (minutes) => `${date}T${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}:00${OFFSET}`;\nconst label = (minutes) => `${((Math.floor(minutes / 60) + 11) % 12) + 1}:${String(minutes % 60).padStart(2, '0')} ${minutes < 720 ? 'AM' : 'PM'}`;\n\n// An empty calendar arrives as one empty item (Always Output Data), so require a start.\nconst busy = $input.all()\n  .map((item) => item.json)\n  .filter((e) => e.start && e.status !== 'cancelled' && e.transparency !== 'transparent')\n  .map((e) => ({\n    // All-day events carry `date` instead of `dateTime` and end on the following day.\n    start: Date.parse(e.start.dateTime ?? e.start.date + 'T00:00:00' + OFFSET),\n    end: Date.parse(e.end.dateTime ?? e.end.date + 'T00:00:00' + OFFSET),\n  }));\n\nconst slots = [];\nfor (let m = OPEN; m + duration <= CLOSE; m += STEP) {\n  const start = Date.parse(at(m));\n  const end = start + duration * 60000;\n  if (start <= Date.now()) continue;\n  if (busy.some((b) => b.start < end && b.end > start)) continue;\n  slots.push({ start: at(m), end: at(m + duration), label: `${label(m)} - ${label(m + duration)}` });\n}\n\nreturn [{ json: { ok: true, date, duration_minutes: duration, timezone: 'Asia/Manila', slot_count: slots.length, slots } }];"
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000001009",
+      "name": "Return Request Error",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        680,
+        180
+      ],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "When Called by Agent": {
+      "main": [
+        [
+          {
+            "node": "Validate Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Request": {
+      "main": [
+        [
+          {
+            "node": "Request Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request Valid?": {
+      "main": [
+        [
+          {
+            "node": "Get Day Events",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Request Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Day Events": {
+      "main": [
+        [
+          {
+            "node": "Compute Free Slots",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila",
+    "errorWorkflow": "{{ERROR_HANDLER_WORKFLOW_ID}}"
+  }
+}

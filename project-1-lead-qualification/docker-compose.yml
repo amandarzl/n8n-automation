@@ -1,0 +1,49 @@
+name: n8n-portfolio
+
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    container_name: n8n
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    environment:
+      # Default: n8n at http://localhost:5678 (stable; fine for Google sign-in and polling triggers).
+      # For webhooks from the internet, set TUNNEL_HOST (your public domain, for example the free
+      # ngrok domain) and N8N_PROTOCOL=https in .env, and these https values are used instead.
+      - N8N_HOST=${TUNNEL_HOST:-localhost}
+      - N8N_PROTOCOL=${N8N_PROTOCOL:-http}
+      - N8N_WEBHOOK_URL=${N8N_PROTOCOL:-http}://${TUNNEL_HOST:-localhost:5678}/
+      - N8N_EDITOR_BASE_URL=${N8N_PROTOCOL:-http}://${TUNNEL_HOST:-localhost:5678}/
+      - N8N_PROXY_HOPS=1
+      - GENERIC_TIMEZONE=Asia/Manila
+      - TZ=Asia/Manila
+    volumes:
+      - n8n_data:/home/node/.n8n
+    networks:
+      - n8n_net
+
+  # Optional public address with a fixed free ngrok domain. It only starts with:
+  #   docker compose --profile tunnel up -d
+  ngrok:
+    image: ngrok/ngrok:latest
+    container_name: n8n-ngrok
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: ["http", "--url", "${NGROK_DOMAIN:-}", "n8n:5678"]
+    environment:
+      - NGROK_AUTHTOKEN=${NGROK_AUTHTOKEN:-}
+    depends_on:
+      - n8n
+    networks:
+      - n8n_net
+
+volumes:
+  # Create it first: docker volume create n8n_portfolio_data
+  n8n_data:
+    external: true
+    name: n8n_portfolio_data
+
+networks:
+  n8n_net:
+    external: true

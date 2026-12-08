@@ -1,0 +1,32 @@
+﻿# Postgres for the invoice ingestion pipeline (Project 2).
+# It joins the existing n8n_net network, so your running n8n (container "n8n") reaches it
+# with host `invoice-postgres`, port 5432. Nothing is published to your computer's ports.
+name: invoice-pipeline
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: invoice-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: invoices
+      POSTGRES_USER: ${POSTGRES_USER:-n8n}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      # Runs only when the data volume is empty (first start).
+      - ./sql/schema.sql:/docker-entrypoint-initdb.d/10-invoices.sql:ro
+    networks:
+      - n8n_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-n8n} -d invoices"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  postgres_data:
+
+networks:
+  n8n_net:
+    external: true

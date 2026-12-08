@@ -1,0 +1,427 @@
+{
+  "name": "BrightSmile Tool - Book Appointment",
+  "nodes": [
+    {
+      "id": "b3000000-0000-4000-8000-000000002001",
+      "name": "Note - Header",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -400
+      ],
+      "parameters": {
+        "content": "## BrightSmile tool: book_appointment\nInputs: `name`, `email`, `phone`, `start_time`, `reason`, `customer_message`. Books only if that message is a yes. Validates, re-checks the slot, creates a 30-minute event. Returns a confirmation or `{ ok: false, error, message }`.",
+        "width": 1840,
+        "height": 160,
+        "color": 7
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000002002",
+      "name": "Note - Intake",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -220
+      ],
+      "parameters": {
+        "content": "## 1. Intake\nInput validation: email, phone, future time, business hours, and an explicit yes from the customer.",
+        "width": 640,
+        "height": 620,
+        "color": 4
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000002003",
+      "name": "Note - Tools",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        580,
+        -220
+      ],
+      "parameters": {
+        "content": "## 3. Tools & Actions\nRe-check the slot, then create the event. Set `{{GOOGLE_CALENDAR_ID}}` and the Calendar credential in both Calendar nodes.",
+        "width": 1180,
+        "height": 620,
+        "color": 5
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000002004",
+      "name": "When Called by Agent",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "email",
+              "type": "string"
+            },
+            {
+              "name": "phone",
+              "type": "string"
+            },
+            {
+              "name": "start_time",
+              "type": "string"
+            },
+            {
+              "name": "reason",
+              "type": "string"
+            },
+            {
+              "name": "customer_message",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000002005",
+      "name": "Validate Booking",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Why Code: IF considered - five fields, date parsing and business hours, each with its own message.\nconst OFFSET = '+08:00';\nconst OPEN = 9 * 60, CLOSE = 17 * 60, DURATION = 30;\nconst input = $input.first().json;\nconst clean = (v) => String(v ?? '').replace(/\\s+/g, ' ').trim();\nconst name = clean(input.name).slice(0, 100);\nconst email = clean(input.email).toLowerCase();\nconst phone = clean(input.phone);\nconst reason = clean(input.reason).slice(0, 300);\nconst fail = (error, message) => [{ json: { valid: false, ok: false, error, message } }];\n\nif (!name) return fail('missing_name', 'The patient name is required.');\nif (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email)) return fail('invalid_email', 'The email address is not valid.');\nconst digits = phone.replace(/\\D/g, '');\nif (!/^\\+?[\\d\\s().-]+$/.test(phone) || digits.length < 7 || digits.length > 15) return fail('invalid_phone', 'The phone number is not valid.');\nif (!reason) return fail('missing_reason', 'The reason for the visit is required.');\n\nconst m = clean(input.start_time).match(/^(\\d{4}-\\d{2}-\\d{2})[T ](\\d{2}):(\\d{2})(?::\\d{2}(?:\\.\\d+)?)?(Z|[+-]\\d{2}:?\\d{2})?$/);\nif (!m) return fail('invalid_start_time', 'start_time must look like 2026-01-15T10:30:00+08:00.');\nconst zone = m[4] ? m[4].replace(/^([+-]\\d{2})(\\d{2})$/, '$1:$2') : OFFSET;\nconst start = Date.parse(`${m[1]}T${m[2]}:${m[3]}:00${zone}`);\nif (Number.isNaN(start) || new Date(m[1] + 'T00:00:00Z').toISOString().slice(0, 10) !== m[1]) return fail('invalid_start_time', 'That date or time does not exist.');\nif (start <= Date.now()) return fail('time_in_past', 'The appointment time must be in the future.');\n\n// Business-hour checks use clinic local time, whatever offset was sent.\nconst toLocal = (ms) => new Date(ms + 8 * 3600000).toISOString().slice(0, 19) + OFFSET;\nconst local = new Date(start + 8 * 3600000);\nconst minutes = local.getUTCHours() * 60 + local.getUTCMinutes();\nif (local.getUTCDay() === 0) return fail('closed', 'The clinic is closed on Sundays.');\nif (minutes < OPEN || minutes + DURATION > CLOSE) return fail('outside_business_hours', 'Appointments run from 9:00 AM to 5:00 PM; the last one starts at 4:30 PM.');\nif (minutes % 30 !== 0) return fail('invalid_slot', 'Appointments start on the hour or half hour.');\n\n// customer_message is the real latest chat message, wired from the Chat Trigger, so the model cannot fake a yes.\nconst YES = /^(?:(?:yes|yep|yeah|yup|confirm(?:ed)?|correct|that(?:'s| is) (?:correct|right)|go ahead|book it|sure|ok(?:ay)?|please(?: do| proceed| book it)?|proceed|oo|opo|sige|thanks|thank you)(?:[\\s,.!]+|$))+$/i;\nif (!YES.test(clean(input.customer_message))) return fail('confirmation_required', 'Not booked. Repeat the name, email, phone, date, time and reason to the customer and ask them to reply yes.');\n\nreturn [{ json: { valid: true, name, email, phone, reason, start: toLocal(start), end: toLocal(start + DURATION * 60000) } }];"
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000002006",
+      "name": "Booking Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-1",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000002007",
+      "name": "Get Overlapping Events",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        680,
+        -80
+      ],
+      "parameters": {
+        "resource": "event",
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "{{GOOGLE_CALENDAR_ID}}"
+        },
+        "returnAll": true,
+        "timeMin": "={{ $json.start }}",
+        "timeMax": "={{ $json.end }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000002008",
+      "name": "Check Slot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        -80
+      ],
+      "parameters": {
+        "jsCode": "// Why Code: overlap test plus a same-patient check so a repeated call cannot double-book.\nconst OFFSET = '+08:00';\nconst booking = $('Validate Booking').first().json;\nconst start = Date.parse(booking.start), end = Date.parse(booking.end);\nconst overlapping = $input.all()\n  .map((item) => item.json)\n  .filter((e) => e.start && e.status !== 'cancelled' && e.transparency !== 'transparent')\n  .filter((e) => Date.parse(e.start.dateTime ?? e.start.date + 'T00:00:00' + OFFSET) < end\n    && Date.parse(e.end.dateTime ?? e.end.date + 'T00:00:00' + OFFSET) > start);\n\nconst own = overlapping.find((e) => Date.parse(e.start.dateTime) === start\n  && String(e.description ?? '').split('\\n').includes('Email: ' + booking.email));\nif (own) {\n  return [{ json: { create: false, ok: true, status: 'already_booked', booking_reference: own.id, start: booking.start, end: booking.end, timezone: 'Asia/Manila', message: 'This patient already holds this appointment.' } }];\n}\nif (overlapping.length) {\n  return [{ json: { create: false, ok: false, error: 'slot_taken', requested_start: booking.start, message: 'That time is no longer free. Check availability and offer other times.' } }];\n}\nreturn [{ json: { create: true } }];"
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000002009",
+      "name": "Slot Free?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1120,
+        -80
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-1",
+              "leftValue": "={{ $json.create }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000002010",
+      "name": "Create Appointment",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        1360,
+        -160
+      ],
+      "parameters": {
+        "resource": "event",
+        "operation": "create",
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "{{GOOGLE_CALENDAR_ID}}"
+        },
+        "start": "={{ $('Validate Booking').first().json.start }}",
+        "end": "={{ $('Validate Booking').first().json.end }}",
+        "additionalFields": {
+          "summary": "=BrightSmile: {{ $('Validate Booking').first().json.name }}",
+          "description": "=Reason: {{ $('Validate Booking').first().json.reason }}\nEmail: {{ $('Validate Booking').first().json.email }}\nPhone: {{ $('Validate Booking').first().json.phone }}\nBooked by: support agent"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000002011",
+      "name": "Return Confirmation",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1580,
+        -160
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a0",
+              "name": "ok",
+              "value": "={{ true }}",
+              "type": "boolean"
+            },
+            {
+              "id": "a1",
+              "name": "status",
+              "value": "confirmed",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "booking_reference",
+              "value": "={{ $json.id }}",
+              "type": "string"
+            },
+            {
+              "id": "a3",
+              "name": "name",
+              "value": "={{ $('Validate Booking').first().json.name }}",
+              "type": "string"
+            },
+            {
+              "id": "a4",
+              "name": "start",
+              "value": "={{ $('Validate Booking').first().json.start }}",
+              "type": "string"
+            },
+            {
+              "id": "a5",
+              "name": "end",
+              "value": "={{ $('Validate Booking').first().json.end }}",
+              "type": "string"
+            },
+            {
+              "id": "a6",
+              "name": "timezone",
+              "value": "Asia/Manila",
+              "type": "string"
+            },
+            {
+              "id": "a7",
+              "name": "reason",
+              "value": "={{ $('Validate Booking').first().json.reason }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000002012",
+      "name": "Return Slot Result",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1360,
+        60
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "b3000000-0000-4000-8000-000000002013",
+      "name": "Return Validation Error",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        680,
+        180
+      ],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "When Called by Agent": {
+      "main": [
+        [
+          {
+            "node": "Validate Booking",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Booking": {
+      "main": [
+        [
+          {
+            "node": "Booking Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Booking Valid?": {
+      "main": [
+        [
+          {
+            "node": "Get Overlapping Events",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Validation Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Overlapping Events": {
+      "main": [
+        [
+          {
+            "node": "Check Slot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Slot": {
+      "main": [
+        [
+          {
+            "node": "Slot Free?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slot Free?": {
+      "main": [
+        [
+          {
+            "node": "Create Appointment",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Slot Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Appointment": {
+      "main": [
+        [
+          {
+            "node": "Return Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila",
+    "errorWorkflow": "{{ERROR_HANDLER_WORKFLOW_ID}}"
+  }
+}

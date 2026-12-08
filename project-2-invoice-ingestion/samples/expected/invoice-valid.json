@@ -1,0 +1,31 @@
+{
+  "vendor_name": "Northwind Office Supplies (Sample)",
+  "invoice_number": "NW-2026-0142",
+  "invoice_date": "2026-11-18",
+  "due_date": "2026-12-18",
+  "currency": "USD",
+  "line_items": [
+    {
+      "description": "A4 copy paper, box",
+      "qty": 10,
+      "unit_price": 24.5,
+      "amount": 245
+    },
+    {
+      "description": "Toner cartridge",
+      "qty": 3,
+      "unit_price": 68,
+      "amount": 204
+    },
+    {
+      "description": "Desk organizer",
+      "qty": 5,
+      "unit_price": 12.2,
+      "amount": 61
+    }
+  ],
+  "subtotal": 510,
+  "tax": 61.2,
+  "total": 571.2,
+  "confidence": 0.97
+}
